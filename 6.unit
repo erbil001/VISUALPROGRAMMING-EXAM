@@ -1,0 +1,117 @@
+using System;
+using System.Collections.Generic;
+
+class GlobalWarmingQuiz
+{
+    static void Main()
+    {
+        Console.WriteLine("Global Warming Facts Quiz\nAnswer each question by typing 1, 2, 3 or 4 and pressing Enter.\n");
+
+        var questions = new List<(string q, string[] opts, int correct)>
+        {
+            (
+                "1) Which is considered by the scientific community the strongest explanation for the warming observed since the mid-20th century?",
+                new string[]
+                {
+                    "1) Long-term increase in solar activity",
+                    "2) Warming caused by volcanic eruptions",
+                    "3) Human-caused increase in greenhouse gases (e.g. CO2)",
+                    "4) Natural tectonic processes"
+                },
+                3
+            ),
+            (
+                "2) Which claim is commonly made by global-warming skeptics?",
+                new string[]
+                {
+                    "1) All climate models ignore human influences",
+                    "2) Current temperature changes can be fully explained by natural cycles and solar activity",
+                    "3) Most scientists reject human-caused warming",
+                    "4) Greenhouse gases do not trap heat"
+                },
+                2
+            ),
+            (
+                "3) Which statement best reflects the IPCC findings and scientific consensus?",
+                new string[]
+                {
+                    "1) 20th/21st-century warming is fully explained by natural variability",
+                    "2) Human activities, especially burning fossil fuels, are the main driver of observed warming",
+                    "3) No models can predict future climate so effects are unknown",
+                    "4) Rising CO2 causes global cooling"
+                },
+                2
+            ),
+            (
+                "4) Which is a fair description of 'uncertainty' in climate science?",
+                new string[]
+                {
+                    "1) If there is uncertainty, no policy is needed",
+                    "2) Uncertainty exists in some magnitudes and timings; it requires risk management",
+                    "3) Uncertainty proves all science is wrong",
+                    "4) Uncertainty is only due to model errors"
+                },
+                2
+            ),
+            (
+                "5) Which is NOT generally considered a potential impact of climate change?",
+                new string[]
+                {
+                    "1) Sea-level rise and coastal erosion",
+                    "2) Increased risk of some types of extreme weather",
+                    "3) Possible localized improvements in crop yields in some regions",
+                    "4) Immediate and universally net-beneficial effects for all life"
+                },
+                4
+            )
+        };
+
+        int score = 0;
+        for (int i = 0; i < questions.Count; i++)
+        {
+            Console.WriteLine(questions[i].q);
+            foreach (var opt in questions[i].opts)
+                Console.WriteLine(opt);
+
+            int answer = 0;
+            while (true)
+            {
+                Console.Write("Your answer (1-4): ");
+                string line = Console.ReadLine()?.Trim();
+                if (int.TryParse(line, out answer) && answer >= 1 && answer <= 4) break;
+                Console.WriteLine("Please enter a number between 1 and 4.");
+            }
+
+            if (answer == questions[i].correct) score++;
+            Console.WriteLine();
+        }
+
+        Console.WriteLine($"You got {score} out of {questions.Count} correct.");
+
+        if (score == 5)
+        {
+            Console.WriteLine("Excellent");
+        }
+        else if (score == 4)
+        {
+            Console.WriteLine("Very good");
+        }
+        else
+        {
+            Console.WriteLine("Time to brush up on your knowledge of global warming.");
+            Console.WriteLine("\nSome sources used for these quiz facts:");
+
+            // Note: the application prints the site names — the clickable links are shown here for your convenience.
+            Console.WriteLine("- IPCC AR6 (Working Group I) — Physical Science Basis (summary and chapters)");
+            Console.WriteLine("- NASA: The Causes of Climate Change (overview of greenhouse gas role)");
+            Console.WriteLine("- SkepticalScience: Explanations & rebuttals of common skeptic claims");
+            Console.WriteLine("- Rainforest Alliance / educational pieces summarizing skeptic claims and responses");
+            Console.WriteLine("- Peer-reviewed discussions on solar influence vs anthropogenic forcing (example literature)");
+
+            Console.WriteLine("\n(For instructor or deeper reading, see the bibliography provided with this app.)");
+        }
+
+        Console.WriteLine("\nPress any key to exit...");
+        Console.ReadKey();
+    }
+}

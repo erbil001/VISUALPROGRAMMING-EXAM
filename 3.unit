@@ -1,0 +1,155 @@
+using System;
+using System.Drawing;
+using System.Globalization;
+using System.Windows.Forms;
+
+namespace CarPoolSavingsCalculator
+{
+    static class Program
+    {
+        [STAThread]
+        static void Main()
+        {
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            Application.Run(new MainForm());
+        }
+    }
+
+    public class MainForm : Form
+    {
+        // Controls
+        private Label lblMiles, lblCostPerGallon, lblMpg, lblParking, lblTolls, lblPassengers;
+        private TextBox txtMiles, txtCostPerGallon, txtMpg, txtParking, txtTolls;
+        private NumericUpDown nudPassengers;
+        private Button btnCalculate;
+        private Label lblResult;
+
+        public MainForm()
+        {
+            InitializeComponents();
+        }
+
+        private void InitializeComponents()
+        {
+            this.Text = "Car-Pool Savings Calculator";
+            this.ClientSize = new Size(420, 360);
+            this.FormBorderStyle = FormBorderStyle.FixedDialog;
+            this.MaximizeBox = false;
+
+            int leftLabel = 12;
+            int leftInput = 180;
+            int top = 20;
+            int gapY = 36;
+
+            // Miles per day
+            lblMiles = new Label { Text = "Total miles driven per day:", Location = new Point(leftLabel, top), AutoSize = true };
+            txtMiles = new TextBox { Location = new Point(leftInput, top - 3), Width = 200, Text = "30" };
+
+            top += gapY;
+            lblCostPerGallon = new Label { Text = "Cost per gallon (cents):", Location = new Point(leftLabel, top), AutoSize = true };
+            txtCostPerGallon = new TextBox { Location = new Point(leftInput, top - 3), Width = 200, Text = "350" }; // örn 350 cents = $3.50
+
+            top += gapY;
+            lblMpg = new Label { Text = "Average miles per gallon (mpg):", Location = new Point(leftLabel, top), AutoSize = true };
+            txtMpg = new TextBox { Location = new Point(leftInput, top - 3), Width = 200, Text = "25" };
+
+            top += gapY;
+            lblParking = new Label { Text = "Parking fees per day (cents):", Location = new Point(leftLabel, top), AutoSize = true };
+            txtParking = new TextBox { Location = new Point(leftInput, top - 3), Width = 200, Text = "0" };
+
+            top += gapY;
+            lblTolls = new Label { Text = "Tolls per day (cents):", Location = new Point(leftLabel, top), AutoSize = true };
+            txtTolls = new TextBox { Location = new Point(leftInput, top - 3), Width = 200, Text = "0" };
+
+            top += gapY;
+            lblPassengers = new Label { Text = "Number of people sharing (including driver):", Location = new Point(leftLabel, top), AutoSize = true };
+            nudPassengers = new NumericUpDown { Location = new Point(leftInput, top - 3), Width = 80, Minimum = 1, Maximum = 10, Value = 1 };
+
+            top += gapY + 6;
+            btnCalculate = new Button { Text = "Calculate", Location = new Point(leftInput, top - 3), Width = 120 };
+            btnCalculate.Click += BtnCalculate_Click;
+
+            top += gapY + 4;
+            lblResult = new Label
+            {
+                Location = new Point(leftLabel, top),
+                Size = new Size(380, 120),
+                BorderStyle = BorderStyle.FixedSingle,
+                Font = new Font("Segoe UI", 10F),
+                Text = "Result will appear here.",
+                Padding = new Padding(6)
+            };
+
+            this.Controls.AddRange(new Control[] {
+                lblMiles, txtMiles,
+                lblCostPerGallon, txtCostPerGallon,
+                lblMpg, txtMpg,
+                lblParking, txtParking,
+                lblTolls, txtTolls,
+                lblPassengers, nudPassengers,
+                btnCalculate, lblResult
+            });
+        }
+
+        private void BtnCalculate_Click(object sender, EventArgs e)
+        {
+            // Parse inputs with validation
+            if (!double.TryParse(txtMiles.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double miles) || miles < 0)
+            {
+                MessageBox.Show("Please enter a valid non-negative number for total miles per day.", "Invalid input", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            if (!double.TryParse(txtCostPerGallon.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double costPerGallonCents) || costPerGallonCents < 0)
+            {
+                MessageBox.Show("Please enter a valid non-negative number for cost per gallon (in cents).", "Invalid input", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            if (!double.TryParse(txtMpg.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double mpg) || mpg <= 0)
+            {
+                MessageBox.Show("Please enter a valid positive number for miles per gallon (mpg).", "Invalid input", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            if (!double.TryParse(txtParking.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double parkingCents) || parkingCents < 0)
+            {
+                MessageBox.Show("Please enter a valid non-negative number for parking fees (in cents).", "Invalid input", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            if (!double.TryParse(txtTolls.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double tollsCents) || tollsCents < 0)
+            {
+                MessageBox.Show("Please enter a valid non-negative number for tolls (in cents).", "Invalid input", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            int passengers = (int)nudPassengers.Value;
+
+            // Calculations
+            double gallonsPerDay = miles / mpg;
+            double fuelCostCents = gallonsPerDay * costPerGallonCents;
+            double totalCostCents = fuelCostCents + parkingCents + tollsCents;
+
+            double totalCost = totalCostCents / 100.0; // dollars (or main currency units)
+            double costPerPerson = totalCost / passengers;
+            double savingsPerPerson = totalCost - costPerPerson; // how much driver would save per person if splitting (driver perspective)
+
+            // Build output
+            string output =
+                $"Miles per day: {miles:N2}\n" +
+                $"MPG: {mpg:N2}\n" +
+                $"Gallons/day: {gallonsPerDay:N3}\n" +
+                $"Fuel cost (per day): {fuelCostCents / 100.0:C2}\n" +
+                $"Parking (per day): {parkingCents / 100.0:C2}\n" +
+                $"Tolls (per day): {tollsCents / 100.0:C2}\n\n" +
+                $"Total daily cost (driver alone): {totalCost:C2}\n" +
+                $"If shared by {passengers} person(s), cost per person: {costPerPerson:C2}\n" +
+                $"Driver's saving (compared to driving alone) per passenger: {savingsPerPerson:C2}\n\n" +
+                $"(Note: currency shown using system locale; inputs for fees are expected in cents.)";
+
+            lblResult.Text = output;
+        }
+    }
+}

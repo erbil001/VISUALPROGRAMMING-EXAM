@@ -1,0 +1,74 @@
+using System;
+using System.Globalization;
+
+class BmiCalculator
+{
+    static void Main()
+    {
+        Console.WriteLine("BMI Hesaplayıcı");
+        Console.WriteLine("1 - Metrik (kg, m)");
+        Console.WriteLine("2 - Imperial (lb, in)");
+        Console.Write("Seçiminiz (1 veya 2): ");
+        string choice = Console.ReadLine()?.Trim();
+
+        double bmi = 0.0;
+
+        if (choice == "1")
+        {
+            // Metrik
+            Console.Write("Ağırlık (kg): ");
+            if (!double.TryParse(Console.ReadLine(), NumberStyles.Float, CultureInfo.InvariantCulture, out double kg) || kg <= 0)
+            {
+                Console.WriteLine("Geçersiz kg değeri. Program sonlandırılıyor.");
+                return;
+            }
+
+            Console.Write("Boy (metre, örn 1.75): ");
+            if (!double.TryParse(Console.ReadLine(), NumberStyles.Float, CultureInfo.InvariantCulture, out double m) || m <= 0)
+            {
+                Console.WriteLine("Geçersiz boy değeri. Program sonlandırılıyor.");
+                return;
+            }
+
+            bmi = kg / (m * m);
+        }
+        else if (choice == "2")
+        {
+            // Imperial
+            Console.Write("Ağırlık (pound - lb): ");
+            if (!double.TryParse(Console.ReadLine(), NumberStyles.Float, CultureInfo.InvariantCulture, out double lb) || lb <= 0)
+            {
+                Console.WriteLine("Geçersiz lb değeri. Program sonlandırılıyor.");
+                return;
+            }
+
+            Console.Write("Boy (inç - in): ");
+            if (!double.TryParse(Console.ReadLine(), NumberStyles.Float, CultureInfo.InvariantCulture, out double inch) || inch <= 0)
+            {
+                Console.WriteLine("Geçersiz inç değeri. Program sonlandırılıyor.");
+                return;
+            }
+
+            bmi = 703.0 * lb / (inch * inch);
+        }
+        else
+        {
+            Console.WriteLine("Geçersiz seçim. Program sonlandırılıyor.");
+            return;
+        }
+
+        double bmiRounded = Math.Round(bmi, 2);
+        Console.WriteLine($"\nHesaplanan BMI: {bmiRounded}");
+
+        string category = GetBmiCategory(bmi);
+        Console.WriteLine($"Kategori: {category}");
+    }
+
+    static string GetBmiCategory(double bmi)
+    {
+        if (bmi < 18.5) return "Zayıf (Underweight)";
+        if (bmi < 25.0) return "Normal";
+        if (bmi < 30.0) return "Fazla kilolu (Overweight)";
+        return "Obez (Obese)";
+    }
+}

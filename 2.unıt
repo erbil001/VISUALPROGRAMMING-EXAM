@@ -1,0 +1,40 @@
+private void InitializeComponent()
+{
+    this.groupBoxTuning = new System.Windows.Forms.GroupBox();
+    this.lblStation = new System.Windows.Forms.Label();
+    this.rbAM = new System.Windows.Forms.RadioButton();
+    this.rbFM = new System.Windows.Forms.RadioButton();
+
+    this.groupBoxTuning.SuspendLayout();
+    this.SuspendLayout();
+
+    // groupBoxTuning
+    this.groupBoxTuning.Controls.Add(this.lblStation);
+    this.groupBoxTuning.Controls.Add(this.rbAM);
+    this.groupBoxTuning.Controls.Add(this.rbFM);
+    this.groupBoxTuning.Location = new System.Drawing.Point(20, 20);
+    this.groupBoxTuning.Name = "groupBoxTuning";
+    this.groupBoxTuning.Size = new System.Drawing.Size(120, 70);
+    this.groupBoxTuning.Text = "Tuning";
+
+    // lblStation
+    this.lblStation.AutoSize = false;
+    this.lblStation.BackColor = System.Drawing.Color.Black;
+    this.lblStation.ForeColor = System.Drawing.Color.Silver;
+    this.lblStation.Font = new System.Drawing.Font("Microsoft Sans Serif", 12F, FontStyle.Bold);
+    this.lblStation.Location = new System.Drawing.Point(10, 15);
+    this.lblStation.Size = new System.Drawing.Size(50, 44);
+    this.lblStation.Text = "92.9";
+    this.lblStation.TextAlign = ContentAlignment.MiddleCenter;
+
+    // rbAM
+    this.rbAM.Location = new System.Drawing.Point(70, 20);
+    this.rbAM.Text = "AM";
+
+    // rbFM
+    this.rbFM.Location = new System.Drawing.Point(70, 40);
+    this.rbFM.Text = "FM";
+
+    this.groupBoxTuning.ResumeLayout(false);
+    this.ResumeLayout(false);
+}

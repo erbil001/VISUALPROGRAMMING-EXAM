@@ -1,0 +1,34 @@
+using System;
+
+class Program
+{
+    static void Main()
+    {
+        // Get user input
+        Console.Write("Enter first name: ");
+        string firstName = Console.ReadLine();
+
+        Console.Write("Enter last name: ");
+        string lastName = Console.ReadLine();
+
+        Console.Write("Enter year of birth: ");
+        int yearOfBirth = int.Parse(Console.ReadLine());
+
+        Console.Write("Enter current year: ");
+        int currentYear = int.Parse(Console.ReadLine());
+
+        // Create HeartRates object
+        HeartRates hr = new HeartRates(firstName, lastName, yearOfBirth, currentYear);
+
+        // Display results
+        Console.WriteLine("\n--- Heart Rate Information ---");
+        Console.WriteLine("Name: " + hr.FirstName + " " + hr.LastName);
+        Console.WriteLine("Year of Birth: " + hr.YearOfBirth);
+        Console.WriteLine("Age: " + hr.Age + " years");
+        Console.WriteLine("Maximum Heart Rate: " + hr.MaxHeartRate + " bpm");
+        Console.WriteLine($"Target Heart Rate Range: {hr.MinTargetHeartRate:F1} - {hr.MaxTargetHeartRate:F1} bpm");
+
+        Console.WriteLine("\nPress any key to exit...");
+        Console.ReadKey();
+    }
+}

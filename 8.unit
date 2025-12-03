@@ -1,0 +1,675 @@
+ using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
+
+/// <summary>
+/// Simpletron Simulator - Extended version
+/// - Memory size: 1000 words
+/// - Instruction format: 6 hex digits: OO AAA  (OO = opcode byte, AAA = operand 12-bit address)
+/// - Supports integer and floating point data
+/// - Supports MOD (remainder), POW (exponentiation)
+/// - Supports newline output, string input/output encoding described in exercise
+/// - String storage scheme:
+///    * Each memory word stores an integer (32-bit) when used for strings.
+///    * The high half-word (upper 16 bits) / low half-word (lower 16 bits) concept is simulated:
+///      We pack two 2-digit ASCII-decimal values per 32-bit word. Each "half" is a 2-digit decimal (00-99).
+///    * At the string start location: upper half (high 2 digits of high word) = length (in chars).
+///      Following halves store two decimal digits representing ASCII code for each uppercase character (00-99).
+///    * The simulator exposes instructions READSTR / WRITESTR to input/display strings.
+/// NOTE: This implementation favors clarity & didactic use, not raw performance.
+/// </summary>
+class SimpletronSimulator
+{
+    // Memory: use object arrays? For clarity we maintain two parallel arrays:
+    // - rawWords: 32-bit signed integers used to hold instructions or integer data or packed string halves
+    // - floatWords: double values used when a cell is marked as float (NaN when unused)
+    private const int MEM_SIZE = 1000;
+    private int[] rawWords = new int[MEM_SIZE];
+    private double[] floatWords = new double[MEM_SIZE];
+    private bool[] isFloat = new bool[MEM_SIZE];
+
+    // Registers
+    private double accumulatorDouble = 0.0; // used for float ops
+    private long accumulatorInt = 0;        // used for int ops
+    private bool accIsFloat = false;        // type of accumulator
+
+    private int instructionCounter = 0;
+    private int instructionRegister = 0; // raw instruction (32-bit)
+    private int operationCode = 0;
+    private int operand = 0;
+
+    private Random rng = new Random();
+
+    // Opcodes chosen (1 byte each). We use hex codes for clarity.
+    enum Op : byte
+    {
+        // IO
+        READ_INT   = 0x10,
+        WRITE_INT  = 0x11,
+        READ_FLOAT = 0x12,
+        WRITE_FLOAT= 0x13,
+        READ_STR   = 0x14, // input uppercase string, pack into memory
+        WRITE_STR  = 0x15, // unpack and display string
+        NEWLINE    = 0x16,
+
+        // memory ops
+        LOAD_INT   = 0x20,
+        STORE_INT  = 0x21,
+        LOAD_FLOAT = 0x22,
+        STORE_FLOAT= 0x23,
+
+        // arithmetic
+        ADD_INT    = 0x30,
+        SUB_INT    = 0x31,
+        MUL_INT    = 0x32,
+        DIV_INT    = 0x33,
+        MOD_INT    = 0x34, // remainder
+        POW_INT    = 0x35, // exponent (integer pow)
+
+        ADD_FLOAT  = 0x36,
+        SUB_FLOAT  = 0x37,
+        MUL_FLOAT  = 0x38,
+        DIV_FLOAT  = 0x39,
+        POW_FLOAT  = 0x3A,
+
+        // control
+        BRANCH     = 0x40,
+        BRANCHNEG  = 0x41,
+        BRANCHZERO = 0x42,
+        HALT       = 0xFF
+    }
+
+    public SimpletronSimulator()
+    {
+        ClearMemory();
+    }
+
+    private void ClearMemory()
+    {
+        for (int i = 0; i < MEM_SIZE; i++)
+        {
+            rawWords[i] = 0;
+            floatWords[i] = double.NaN;
+            isFloat[i] = false;
+        }
+        accumulatorDouble = 0.0;
+        accumulatorInt = 0;
+        accIsFloat = false;
+        instructionCounter = 0;
+    }
+
+    // Instruction parse: instructionWords are given as 6-hex-digit strings like "10 03E" or "1003E"
+    // Format used internally: 0xOOAAA where OO is opcode byte, AAA is 12-bit operand (0..4095) but we'll limit to 0..999
+    private int EncodeInstruction(byte opcode, int operand12)
+    {
+        if (operand12 < 0 || operand12 >= MEM_SIZE)
+            throw new ArgumentOutOfRangeException(nameof(operand12));
+        int instr = (opcode << 12) | (operand12 & 0xFFF);
+        return instr;
+    }
+
+    private void DecodeInstruction(int instr)
+    {
+        operationCode = (instr >> 12) & 0xFF; // top byte (we used top 8 bits)
+        operand = instr & 0xFFF; // low 12 bits
+    }
+
+    // --- Memory helpers for int / float ---
+    private void StoreInt(int address, int value)
+    {
+        rawWords[address] = value;
+        isFloat[address] = false;
+        floatWords[address] = double.NaN;
+    }
+
+    private int LoadInt(int address)
+    {
+        return rawWords[address];
+    }
+
+    private void StoreFloat(int address, double value)
+    {
+        floatWords[address] = value;
+        isFloat[address] = true;
+        rawWords[address] = 0;
+    }
+
+    private double LoadFloat(int address)
+    {
+        return floatWords[address];
+    }
+
+    // --- String packing helpers ---
+    // We'll pack ASCII codes (00-99) into 16-bit halves of a 32-bit word as decimal: high16, low16.
+    // For convenience, we'll treat each half as a number 0..9999 but we only use two-digit ASCII decimal per half.
+    // We'll implement:
+    //  - WriteStringToMemory(startAddr, s): stores length in first half of word (upper 16 bits), then characters packed two per half-word.
+    //  - ReadStringFromMemory(startAddr): returns the unpacked string.
+    //
+    // Encoding rule (simple and explicit):
+    //   Word0: high 16 bits = length (number of characters), low 16 bits = first char code (00-99) if exists else 0
+    //   Word1: high16 = second char code, low16 = third char code
+    //   Word2: high16 = fourth char code, low16 = fifth char code
+    //   and so on...
+    private void WriteStringToMemory(int startAddr, string s)
+    {
+        // convert to uppercase and only keep ASCII codes 32..126; here exercise asked uppercase only -> we upper it
+        string up = s.ToUpperInvariant();
+        int len = up.Length;
+        // store len in upper16 of word0
+        int charIndex = 0;
+        int w = 0;
+        // Word 0 low half holds first char if present
+        int highPart = len & 0xFFFF;
+        int lowPart = 0;
+        if (charIndex < len)
+        {
+            lowPart = (int)up[charIndex]; // ascii code e.g. 'A'=65
+            charIndex++;
+        }
+        // pack into rawWords[startAddr] as (highPart << 16) | (lowPart & 0xFFFF)
+        rawWords[startAddr] = (highPart << 16) | (lowPart & 0xFFFF);
+        isFloat[startAddr] = false;
+        // next words
+        int addr = startAddr + 1;
+        while (charIndex < len)
+        {
+            int h = (charIndex < len) ? (int)up[charIndex] : 0;
+            charIndex++;
+            int l = (charIndex < len) ? (int)up[charIndex] : 0;
+            charIndex++;
+            rawWords[addr] = ((h & 0xFFFF) << 16) | (l & 0xFFFF);
+            isFloat[addr] = false;
+            addr++;
+            if (addr >= MEM_SIZE) throw new InvalidOperationException("String run out of memory.");
+        }
+    }
+
+    private string ReadStringFromMemory(int startAddr)
+    {
+        int w0 = rawWords[startAddr];
+        int len = (w0 >> 16) & 0xFFFF;
+        if (len == 0) return string.Empty;
+        StringBuilder sb = new StringBuilder(len);
+        int addr = startAddr;
+        int read = 0;
+        while (read < len)
+        {
+            int word = rawWords[addr];
+            int high = (word >> 16) & 0xFFFF;
+            int low = word & 0xFFFF;
+            if (read == 0)
+            {
+                // for word0 low is first char already handled; high is length
+                if (low != 0 && read < len)
+                {
+                    sb.Append((char)low);
+                    read++;
+                }
+            }
+            else
+            {
+                if (high != 0 && read < len)
+                {
+                    sb.Append((char)high);
+                    read++;
+                }
+                if (low != 0 && read < len)
+                {
+                    sb.Append((char)low);
+                    read++;
+                }
+            }
+            addr++;
+            if (addr >= MEM_SIZE) break;
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>
+    /// Load program from user: interactive input of hex instructions or sample load.
+    /// Instruction format accepted: 6 hex digits optionally with 0x prefix, or "OPCODE OPERAND" in hex.
+    /// Example: "10 003" or "10003" etc. Comments with '#' suffix allowed.
+    /// </summary>
+    public void InteractiveLoad()
+    {
+        Console.WriteLine("Enter instructions in hex (6 hex digits) per line. Example: 10 003  => opcode 0x10 operand 0x003");
+        Console.WriteLine("Empty line finishes loading. 'SAMPLE' loads a small demo program. 'CLEAR' clears memory.");
+        Console.WriteLine();
+
+        while (true)
+        {
+            Console.Write("load> ");
+            string line = Console.ReadLine();
+            if (string.IsNullOrWhiteSpace(line))
+            {
+                Console.WriteLine("Finished loading mode.");
+                break;
+            }
+            line = line.Trim();
+            if (string.Equals(line, "SAMPLE", StringComparison.OrdinalIgnoreCase))
+            {
+                LoadSampleProgram();
+                Console.WriteLine("Sample program loaded to memory starting at 0.");
+                break;
+            }
+            if (string.Equals(line, "CLEAR", StringComparison.OrdinalIgnoreCase))
+            {
+                ClearMemory();
+                Console.WriteLine("Memory cleared.");
+                continue;
+            }
+            // allow comment
+            int commentIdx = line.IndexOf('#');
+            if (commentIdx >= 0) line = line.Substring(0, commentIdx).Trim();
+            // remove spaces
+            string token = line.Replace(" ", "");
+            // strip optional 0x
+            if (token.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) token = token.Substring(2);
+            if (token.Length > 6)
+            {
+                Console.WriteLine("Input too long; supply at most 6 hex digits.");
+                continue;
+            }
+            // pad left
+            token = token.PadLeft(6, '0');
+            if (!int.TryParse(token, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int instr))
+            {
+                Console.WriteLine("Invalid hex format.");
+                continue;
+            }
+            // decode to opcode and operand
+            int opcode = (instr >> 12) & 0xFF;
+            int opnd = instr & 0xFFF;
+            if (opnd >= MEM_SIZE)
+            {
+                Console.WriteLine($"Operand/address {opnd} is out of memory range (0..{MEM_SIZE-1}).");
+                continue;
+            }
+            // store as raw word
+            rawWords[instructionCounter] = instr;
+            isFloat[instructionCounter] = false;
+            Console.WriteLine($"Stored instruction 0x{instr:X3} at address {instructionCounter}");
+            instructionCounter++;
+            if (instructionCounter >= MEM_SIZE)
+            {
+                Console.WriteLine("Memory full.");
+                break;
+            }
+        }
+        instructionCounter = 0; // reset for execution start
+    }
+
+    // A tiny sample program that demonstrates integer operations and string output:
+    // This sample will:
+    //  - READ_STR at address 050 (read user string and store starting at 050)
+    //  - WRITE_STR at 050
+    //  - NEWLINE
+    //  - HALT
+    private void LoadSampleProgram()
+    {
+        ClearMemory();
+        int pc = 0;
+        rawWords[pc++] = EncodeInstruction((byte)Op.READ_STR, 50);
+        rawWords[pc++] = EncodeInstruction((byte)Op.WRITE_STR, 50);
+        rawWords[pc++] = EncodeInstruction((byte)Op.NEWLINE, 0);
+        rawWords[pc++] = EncodeInstruction((byte)Op.HALT, 0);
+    }
+
+    // Run the loaded program starting at address 0
+    public void Run()
+    {
+        instructionCounter = 0;
+        bool halted = false;
+        while (!halted)
+        {
+            instructionRegister = rawWords[instructionCounter];
+            DecodeInstruction(instructionRegister);
+            instructionCounter++; // advance; branches change it as required
+
+            Op op = (Op)operationCode;
+            switch (op)
+            {
+                case Op.READ_INT:
+                    {
+                        Console.Write($"Enter integer to store at {operand}: ");
+                        string ln = Console.ReadLine();
+                        if (int.TryParse(ln, out int val))
+                        {
+                            StoreInt(operand, val);
+                        }
+                        else
+                        {
+                            Console.WriteLine("Invalid integer; stored 0.");
+                            StoreInt(operand, 0);
+                        }
+                        break;
+                    }
+                case Op.WRITE_INT:
+                    {
+                        int val = LoadInt(operand);
+                        Console.WriteLine(val);
+                        break;
+                    }
+                case Op.READ_FLOAT:
+                    {
+                        Console.Write($"Enter floating-point number to store at {operand}: ");
+                        string ln = Console.ReadLine();
+                        if (double.TryParse(ln, NumberStyles.Float, CultureInfo.InvariantCulture, out double dv))
+                        {
+                            StoreFloat(operand, dv);
+                        }
+                        else
+                        {
+                            Console.WriteLine("Invalid float; stored 0.0.");
+                            StoreFloat(operand, 0.0);
+                        }
+                        break;
+                    }
+                case Op.WRITE_FLOAT:
+                    {
+                        if (isFloat[operand])
+                            Console.WriteLine(LoadFloat(operand).ToString(CultureInfo.InvariantCulture));
+                        else
+                            Console.WriteLine(((double)LoadInt(operand)).ToString(CultureInfo.InvariantCulture));
+                        break;
+                    }
+                case Op.READ_STR:
+                    {
+                        Console.Write("Enter a string (uppercase will be used): ");
+                        string s = Console.ReadLine() ?? "";
+                        WriteStringToMemory(operand, s);
+                        break;
+                    }
+                case Op.WRITE_STR:
+                    {
+                        string outS = ReadStringFromMemory(operand);
+                        Console.Write(outS);
+                        break;
+                    }
+                case Op.NEWLINE:
+                    {
+                        Console.WriteLine();
+                        break;
+                    }
+                case Op.LOAD_INT:
+                    {
+                        accumulatorInt = LoadInt(operand);
+                        accIsFloat = false;
+                        break;
+                    }
+                case Op.STORE_INT:
+                    {
+                        StoreInt(operand, (int)accumulatorInt);
+                        break;
+                    }
+                case Op.LOAD_FLOAT:
+                    {
+                        if (isFloat[operand])
+                        {
+                            accumulatorDouble = LoadFloat(operand);
+                        }
+                        else
+                        {
+                            accumulatorDouble = (double)LoadInt(operand);
+                        }
+                        accIsFloat = true;
+                        break;
+                    }
+                case Op.STORE_FLOAT:
+                    {
+                        StoreFloat(operand, accumulatorDouble);
+                        break;
+                    }
+                case Op.ADD_INT:
+                    {
+                        accumulatorInt = accumulatorInt + LoadInt(operand);
+                        accIsFloat = false;
+                        break;
+                    }
+                case Op.SUB_INT:
+                    {
+                        accumulatorInt = accumulatorInt - LoadInt(operand);
+                        accIsFloat = false;
+                        break;
+                    }
+                case Op.MUL_INT:
+                    {
+                        accumulatorInt = accumulatorInt * LoadInt(operand);
+                        accIsFloat = false;
+                        break;
+                    }
+                case Op.DIV_INT:
+                    {
+                        int divisor = LoadInt(operand);
+                        if (divisor == 0)
+                        {
+                            Console.WriteLine("Runtime error: division by zero (integer). Accumulator set 0.");
+                            accumulatorInt = 0;
+                        }
+                        else
+                            accumulatorInt = accumulatorInt / divisor;
+                        accIsFloat = false;
+                        break;
+                    }
+                case Op.MOD_INT:
+                    {
+                        int divisor = LoadInt(operand);
+                        if (divisor == 0)
+                        {
+                            Console.WriteLine("Runtime error: modulo by zero. Accumulator set 0.");
+                            accumulatorInt = 0;
+                        }
+                        else
+                            accumulatorInt = accumulatorInt % divisor;
+                        accIsFloat = false;
+                        break;
+                    }
+                case Op.POW_INT:
+                    {
+                        int exp = LoadInt(operand);
+                        // simple integer power, watch overflow
+                        try
+                        {
+                            long result = 1;
+                            long basev = accumulatorInt;
+                            if (exp < 0)
+                            {
+                                // negative exponent -> result 0 (since integer)
+                                result = 0;
+                            }
+                            else
+                            {
+                                for (int i = 0; i < exp; i++) result *= basev;
+                            }
+                            accumulatorInt = result;
+                        }
+                        catch
+                        {
+                            Console.WriteLine("Runtime warning: integer pow overflow/issue. Acc set 0.");
+                            accumulatorInt = 0;
+                        }
+                        accIsFloat = false;
+                        break;
+                    }
+                case Op.ADD_FLOAT:
+                    {
+                        double rhs = isFloat[operand] ? LoadFloat(operand) : (double)LoadInt(operand);
+                        accumulatorDouble = (accIsFloat ? accumulatorDouble : (double)accumulatorInt) + rhs;
+                        accIsFloat = true;
+                        break;
+                    }
+                case Op.SUB_FLOAT:
+                    {
+                        double rhs = isFloat[operand] ? LoadFloat(operand) : (double)LoadInt(operand);
+                        accumulatorDouble = (accIsFloat ? accumulatorDouble : (double)accumulatorInt) - rhs;
+                        accIsFloat = true;
+                        break;
+                    }
+                case Op.MUL_FLOAT:
+                    {
+                        double rhs = isFloat[operand] ? LoadFloat(operand) : (double)LoadInt(operand);
+                        accumulatorDouble = (accIsFloat ? accumulatorDouble : (double)accumulatorInt) * rhs;
+                        accIsFloat = true;
+                        break;
+                    }
+                case Op.DIV_FLOAT:
+                    {
+                        double rhs = isFloat[operand] ? LoadFloat(operand) : (double)LoadInt(operand);
+                        if (Math.Abs(rhs) < 1e-12)
+                        {
+                            Console.WriteLine("Runtime error: division by zero (float). Acc set 0.");
+                            accumulatorDouble = 0.0;
+                        }
+                        else
+                            accumulatorDouble = (accIsFloat ? accumulatorDouble : (double)accumulatorInt) / rhs;
+                        accIsFloat = true;
+                        break;
+                    }
+                case Op.POW_FLOAT:
+                    {
+                        double rhs = isFloat[operand] ? LoadFloat(operand) : (double)LoadInt(operand);
+                        double basev = accIsFloat ? accumulatorDouble : (double)accumulatorInt;
+                        try
+                        {
+                            accumulatorDouble = Math.Pow(basev, rhs);
+                        }
+                        catch
+                        {
+                            accumulatorDouble = 0.0;
+                        }
+                        accIsFloat = true;
+                        break;
+                    }
+                case Op.BRANCH:
+                    {
+                        instructionCounter = operand;
+                        break;
+                    }
+                case Op.BRANCHNEG:
+                    {
+                        double val = accIsFloat ? accumulatorDouble : (double)accumulatorInt;
+                        if (val < 0) instructionCounter = operand;
+                        break;
+                    }
+                case Op.BRANCHZERO:
+                    {
+                        double val = accIsFloat ? accumulatorDouble : (double)accumulatorInt;
+                        if (Math.Abs(val) < 1e-12) instructionCounter = operand;
+                        break;
+                    }
+                case Op.HALT:
+                    {
+                        halted = true;
+                        break;
+                    }
+                default:
+                    {
+                        Console.WriteLine($"Unknown opcode 0x{operationCode:X2} at PC {instructionCounter-1}. Halting.");
+                        halted = true;
+                        break;
+                    }
+            }
+        }
+
+        Console.WriteLine("\n--- Program halted ---");
+        // Show accumulator state
+        if (accIsFloat) Console.WriteLine($"Accumulator (float): {accumulatorDouble}");
+        else Console.WriteLine($"Accumulator (int): {accumulatorInt}");
+    }
+
+    // Utility: display memory snapshot in hex/instructive form for debugging
+    public void DumpMemory(int from = 0, int count = 32)
+    {
+        int end = Math.Min(MEM_SIZE, from + count);
+        Console.WriteLine("Addr | RawWord(hex) | Type | Value");
+        for (int i = from; i < end; i++)
+        {
+            string hex = rawWords[i].ToString("X6");
+            string type = isFloat[i] ? "F" : "I";
+            string val = isFloat[i] ? floatWords[i].ToString(CultureInfo.InvariantCulture) : rawWords[i].ToString();
+            Console.WriteLine($"{i:D3}  | 0x{hex}     | {type}   | {val}");
+        }
+    }
+
+    // Small helper to allow assembly-style adding of instructions programmatically for quick tests
+    public void ProgramWriteInstruction(int address, Op opcode, int operandAddr)
+    {
+        rawWords[address] = EncodeInstruction((byte)opcode, operandAddr);
+        isFloat[address] = false;
+    }
+
+    // Sample usage to test integer mod/pow:
+    // Build a small program:
+    // 0: READ_INT  100    ; read base into 100
+    // 1: READ_INT  101    ; read exponent into 101
+    // 2: LOAD_INT  100
+    // 3: POW_INT   101    ; accumulator = base^exp (int)
+    // 4: STORE_INT 102    ; store result
+    // 5: WRITE_INT 102
+    // 6: HALT
+    public void LoadModPowSample()
+    {
+        ClearMemory();
+        int pc = 0;
+        ProgramWriteInstruction(pc++, Op.READ_INT, 100);
+        ProgramWriteInstruction(pc++, Op.READ_INT, 101);
+        ProgramWriteInstruction(pc++, Op.LOAD_INT, 100);
+        ProgramWriteInstruction(pc++, Op.POW_INT, 101);
+        ProgramWriteInstruction(pc++, Op.STORE_INT, 102);
+        ProgramWriteInstruction(pc++, Op.WRITE_INT, 102);
+        ProgramWriteInstruction(pc++, Op.HALT, 0);
+    }
+}
+
+class Program
+{
+    static void Main()
+    {
+        var sim = new SimpletronSimulator();
+        Console.WriteLine("Extended Simpletron Simulator");
+        Console.WriteLine("Options:");
+        Console.WriteLine("1) Interactive load program (hex instructions)");
+        Console.WriteLine("2) Load sample string IO program");
+        Console.WriteLine("3) Load integer mod/pow sample and run");
+        Console.WriteLine("4) Dump memory (first 64 words)");
+        Console.WriteLine("5) Run (execute currently loaded memory from 0)");
+        Console.WriteLine("6) Clear memory");
+        Console.WriteLine("0) Exit");
+        while (true)
+        {
+            Console.Write("\nChoose option: ");
+            string opt = Console.ReadLine();
+            if (opt == "0") break;
+            switch (opt)
+            {
+                case "1":
+                    sim.InteractiveLoad();
+                    break;
+                case "2":
+                    sim.LoadSampleProgram();
+                    Console.WriteLine("Sample string program loaded. Run to test.");
+                    break;
+                case "3":
+                    sim.LoadModPowSample();
+                    Console.WriteLine("Mod/Pow sample loaded. Run to test.");
+                    break;
+                case "4":
+                    sim.DumpMemory(0, 64);
+                    break;
+                case "5":
+                    sim.Run();
+                    break;
+                case "6":
+                    sim = new SimpletronSimulator();
+                    Console.WriteLine("Memory cleared.");
+                    break;
+                default:
+                    Console.WriteLine("Unknown option.");
+                    break;
+            }
+        }
+        Console.WriteLine("Exiting simulator.");
+    }
+}

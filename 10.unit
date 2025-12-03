@@ -1,0 +1,186 @@
+using System;
+using System.Linq;
+
+class HugeInteger
+{
+    private int[] digits; // her eleman 0-9 arası
+    private bool isNegative;
+
+    public HugeInteger(string number)
+    {
+        if (string.IsNullOrWhiteSpace(number))
+            throw new ArgumentException("Number cannot be empty");
+
+        if (number[0] == '-')
+        {
+            isNegative = true;
+            number = number.Substring(1);
+        }
+
+        if (!number.All(char.IsDigit))
+            throw new ArgumentException("Number must be digits only");
+
+        digits = number.Select(c => int.Parse(c.ToString())).ToArray();
+    }
+
+    private HugeInteger(int[] digits, bool isNegative)
+    {
+        this.digits = digits;
+        this.isNegative = isNegative;
+    }
+
+    public override string ToString()
+    {
+        string str = string.Join("", digits);
+        if (isNegative) str = "-" + str;
+        return str;
+    }
+
+    // ---------- OVERLOADED OPERATORS ----------
+
+    // Addition
+    public static HugeInteger operator +(HugeInteger a, HugeInteger b)
+    {
+        if (a.isNegative == b.isNegative)
+        {
+            int[] result = AddArrays(a.digits, b.digits);
+            return new HugeInteger(result, a.isNegative);
+        }
+        else
+        {
+            // Fark işaretli -> çıkar
+            if (CompareAbs(a, b) >= 0)
+            {
+                int[] result = SubtractArrays(a.digits, b.digits);
+                return new HugeInteger(result, a.isNegative);
+            }
+            else
+            {
+                int[] result = SubtractArrays(b.digits, a.digits);
+                return new HugeInteger(result, b.isNegative);
+            }
+        }
+    }
+
+    // Subtraction
+    public static HugeInteger operator -(HugeInteger a, HugeInteger b)
+    {
+        // a - b = a + (-b)
+        HugeInteger negB = new HugeInteger(b.digits, !b.isNegative);
+        return a + negB;
+    }
+
+    // Equality
+    public static bool operator ==(HugeInteger a, HugeInteger b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a is null || b is null) return false;
+        return a.isNegative == b.isNegative && a.digits.SequenceEqual(b.digits);
+    }
+
+    public static bool operator !=(HugeInteger a, HugeInteger b)
+    {
+        return !(a == b);
+    }
+
+    // Greater / Less
+    public static bool operator >(HugeInteger a, HugeInteger b)
+    {
+        if (a.isNegative && !b.isNegative) return false;
+        if (!a.isNegative && b.isNegative) return true;
+
+        int cmp = CompareAbs(a, b);
+        if (!a.isNegative) return cmp > 0;  // both positive
+        else return cmp < 0;                // both negative
+    }
+
+    public static bool operator <(HugeInteger a, HugeInteger b)
+    {
+        return b > a;
+    }
+
+    public static bool operator >=(HugeInteger a, HugeInteger b)
+    {
+        return a > b || a == b;
+    }
+
+    public static bool operator <=(HugeInteger a, HugeInteger b)
+    {
+        return a < b || a == b;
+    }
+
+    // ---------- HELPER METHODS ----------
+
+    private static int[] AddArrays(int[] a, int[] b)
+    {
+        int maxLen = Math.Max(a.Length, b.Length);
+        int[] result = new int[maxLen + 1];
+
+        int carry = 0;
+        for (int i = 0; i < maxLen; i++)
+        {
+            int da = i < a.Length ? a[a.Length - 1 - i] : 0;
+            int db = i < b.Length ? b[b.Length - 1 - i] : 0;
+            int sum = da + db + carry;
+            result[result.Length - 1 - i] = sum % 10;
+            carry = sum / 10;
+        }
+        result[0] = carry;
+
+        // remove leading 0
+        return TrimLeadingZeros(result);
+    }
+
+    private static int[] SubtractArrays(int[] a, int[] b)
+    {
+        // assumes |a| >= |b|
+        int[] result = new int[a.Length];
+        int borrow = 0;
+        for (int i = 0; i < a.Length; i++)
+        {
+            int da = a[a.Length - 1 - i];
+            int db = i < b.Length ? b[b.Length - 1 - i] : 0;
+            int diff = da - db - borrow;
+            if (diff < 0)
+            {
+                diff += 10;
+                borrow = 1;
+            }
+            else borrow = 0;
+            result[result.Length - 1 - i] = diff;
+        }
+        return TrimLeadingZeros(result);
+    }
+
+    private static int[] TrimLeadingZeros(int[] arr)
+    {
+        int i = 0;
+        while (i < arr.Length - 1 && arr[i] == 0) i++;
+        return arr.Skip(i).ToArray();
+    }
+
+    private static int CompareAbs(HugeInteger a, HugeInteger b)
+    {
+        if (a.digits.Length != b.digits.Length)
+            return a.digits.Length.CompareTo(b.digits.Length);
+
+        for (int i = 0; i < a.digits.Length; i++)
+        {
+            if (a.digits[i] != b.digits[i])
+                return a.digits[i].CompareTo(b.digits[i]);
+        }
+        return 0; // equal
+    }
+
+    // Override object methods
+    public override bool Equals(object obj)
+    {
+        if (obj is HugeInteger hi) return this == hi;
+        return false;
+    }
+
+    public override int GetHashCode()
+    {
+        return (digits.Length, isNegative, digits.Sum(d => d)).GetHashCode();
+    }
+}

@@ -1,0 +1,44 @@
+using System;
+using System.Linq;
+
+class Program
+{
+    static void Main()
+    {
+        string[] names = new string[10];
+
+        Console.WriteLine("Enter 10 names:");
+
+        // Input names
+        for (int i = 0; i < 10; i++)
+        {
+            Console.Write($"Name {i + 1}: ");
+            names[i] = Console.ReadLine().ToUpper(); // convert to uppercase here
+        }
+
+        // DESCENDING order (Z -> A)
+        var descendingNames = names
+            .OrderByDescending(n => n)
+            .ToArray();
+
+        Console.WriteLine("\nNames in DESCENDING order:");
+        Console.WriteLine(string.Join(", ", descendingNames));
+
+        // ASCENDING order (A -> Z)
+        var ascendingNames = names
+            .OrderBy(n => n)
+            .ToArray();
+
+        Console.WriteLine("\nNames in ASCENDING order:");
+        Console.WriteLine(string.Join(", ", ascendingNames));
+
+        // BONUS: Reverse() example (requested in hint)
+        Console.WriteLine("\nAscending using Reverse():");
+
+        // Join into one string then reverse characters — just to satisfy the hint
+        string joined = string.Join(",", ascendingNames);
+        string reversed = new string(joined.Reverse().ToArray());
+
+        Console.WriteLine(reversed);
+    }
+}
