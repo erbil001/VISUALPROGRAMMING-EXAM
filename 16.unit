@@ -1,0 +1,144 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.RegularExpressions;
+
+namespace SmsLanguageProject
+{
+    class Program
+    {
+        static void Main()
+        {
+            // SMS -> English expansions (one abbreviation can map to multiple meanings)
+            var smsToEnglish = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)
+            {
+                // Ambiguous example:
+                { "IMO", new List<string> { "in my opinion", "International Maritime Organization", "in memory of" } },
+
+                // Common texting abbreviations (examples)
+                { "BTW", new List<string> { "by the way" } },
+                { "BRB", new List<string> { "be right back" } },
+                { "IDK", new List<string> { "I don't know" } },
+                { "LOL", new List<string> { "laughing out loud" } },
+                { "TTYL", new List<string> { "talk to you later" } },
+                { "OMW", new List<string> { "on my way" } },
+                { "FYI", new List<string> { "for your information" } }
+            };
+
+            // English -> SMS (reverse map for phrases)
+            // Not all phrases have a unique abbreviation; pick one “preferred” abbreviation.
+            var englishToSms = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                { "in my opinion", "IMO" },
+                { "by the way", "BTW" },
+                { "be right back", "BRB" },
+                { "i don't know", "IDK" },
+                { "laughing out loud", "LOL" },
+                { "talk to you later", "TTYL" },
+                { "on my way", "OMW" },
+                { "for your information", "FYI" }
+            };
+
+            while (true)
+            {
+                Console.WriteLine("\n=== SMS Language Translator ===");
+                Console.WriteLine("1) SMS -> English");
+                Console.WriteLine("2) English -> SMS");
+                Console.WriteLine("0) Exit");
+                Console.Write("Choice: ");
+                var choice = Console.ReadLine();
+
+                if (choice == "0") break;
+
+                Console.Write("Enter message: ");
+                var input = Console.ReadLine() ?? "";
+
+                if (choice == "1")
+                {
+                    var output = TranslateSmsToEnglish(input, smsToEnglish);
+                    Console.WriteLine("\nTranslated:");
+                    Console.WriteLine(output);
+                }
+                else if (choice == "2")
+                {
+                    var output = TranslateEnglishToSms(input, englishToSms);
+                    Console.WriteLine("\nTranslated:");
+                    Console.WriteLine(output);
+                }
+                else
+                {
+                    Console.WriteLine("Invalid choice.");
+                }
+            }
+        }
+
+        // Splits text into tokens while preserving punctuation/spaces
+        static List<string> TokenizePreserveSeparators(string text)
+        {
+            // Captures words/acronyms and keeps delimiters as separate tokens
+            return Regex.Matches(text, @"[A-Za-z']+|[^A-Za-z']+")
+                        .Select(m => m.Value)
+                        .ToList();
+        }
+
+        static string TranslateSmsToEnglish(string sms, Dictionary<string, List<string>> smsToEnglish)
+        {
+            var tokens = TokenizePreserveSeparators(sms);
+
+            for (int i = 0; i < tokens.Count; i++)
+            {
+                var tok = tokens[i];
+
+                // Only attempt to translate word-like tokens (acronyms)
+                if (!Regex.IsMatch(tok, @"^[A-Za-z']+$")) continue;
+
+                if (smsToEnglish.TryGetValue(tok, out var expansions))
+                {
+                    if (expansions.Count == 1)
+                    {
+                        tokens[i] = expansions[0];
+                    }
+                    else
+                    {
+                        // Ambiguity: ask user which meaning they want
+                        Console.WriteLine($"\n'{tok}' can mean:");
+                        for (int k = 0; k < expansions.Count; k++)
+                            Console.WriteLine($"{k + 1}) {expansions[k]}");
+
+                        Console.Write("Select meaning (number, default 1): ");
+                        var pick = Console.ReadLine();
+
+                        int idx = 0;
+                        if (int.TryParse(pick, out int n) && n >= 1 && n <= expansions.Count)
+                            idx = n - 1;
+
+                        tokens[i] = expansions[idx];
+                    }
+                }
+            }
+
+            return string.Concat(tokens);
+        }
+
+        static string TranslateEnglishToSms(string english, Dictionary<string, string> englishToSms)
+        {
+            // Phrase replacement (longest-first) to avoid partial replacements
+            var phrases = englishToSms.Keys.OrderByDescending(k => k.Length).ToList();
+
+            string result = english;
+
+            foreach (var phrase in phrases)
+            {
+                // Replace whole-phrase occurrences case-insensitively
+                result = Regex.Replace(
+                    result,
+                    Regex.Escape(phrase),
+                    englishToSms[phrase],
+                    RegexOptions.IgnoreCase
+                );
+            }
+
+            return result;
+        }
+    }
+}

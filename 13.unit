@@ -1,0 +1,43 @@
+using System;
+
+namespace DeepNestedExceptionDemo
+{
+    // Custom exception (user-defined)
+    public class DeepNestedException : Exception
+    {
+        public DeepNestedException(string message) : base(message) { }
+    }
+
+    class Program
+    {
+        static void Main()
+        {
+            try
+            {
+                Level1();
+            }
+            catch (DeepNestedException ex)
+            {
+                Console.WriteLine("Caught a DeepNestedException!");
+                Console.WriteLine("\nMessage:");
+                Console.WriteLine(ex.Message);
+
+                Console.WriteLine("\nStack Trace:");
+                Console.WriteLine(ex.StackTrace);
+            }
+
+            Console.WriteLine("\nProgram continues...");
+        }
+
+        static void Level1() => Level2();
+        static void Level2() => Level3();
+        static void Level3() => Level4();
+        static void Level4() => Level5();
+
+        static void Level5()
+        {
+            // Exception is thrown from a deeply nested method
+            throw new DeepNestedException("Boom! Exception thrown from Level5 (deeply nested method).");
+        }
+    }
+}

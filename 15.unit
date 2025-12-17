@@ -1,0 +1,200 @@
+using System;
+using System.Drawing;
+using System.Windows.Forms;
+
+namespace MdiDrawing
+{
+    public partial class MainForm : Form
+    {
+        private Color _brushColor = Color.Black;
+        private float _brushSize = 6f;
+        private int _docCounter = 1;
+
+        public MainForm()
+        {
+            InitializeComponent();
+            IsMdiContainer = true;
+            BuildMenu();
+        }
+
+        private void BuildMenu()
+        {
+            var menu = new MenuStrip();
+
+            // File
+            var mFile = new ToolStripMenuItem("File");
+            var mNew = new ToolStripMenuItem("New", null, (_, __) => NewChild());
+            mFile.DropDownItems.Add(mNew);
+
+            // Brush
+            var mBrush = new ToolStripMenuItem("Brush");
+
+            var mColor = new ToolStripMenuItem("Color...", null, (_, __) => ChooseColor());
+
+            var mSize = new ToolStripMenuItem("Size");
+            mSize.DropDownItems.Add(new ToolStripMenuItem("2 px", null, (_, __) => SetSize(2)));
+            mSize.DropDownItems.Add(new ToolStripMenuItem("6 px", null, (_, __) => SetSize(6)));
+            mSize.DropDownItems.Add(new ToolStripMenuItem("12 px", null, (_, __) => SetSize(12)));
+            mSize.DropDownItems.Add(new ToolStripSeparator());
+            mSize.DropDownItems.Add(new ToolStripMenuItem("Custom...", null, (_, __) => CustomSize()));
+
+            mBrush.DropDownItems.Add(mColor);
+            mBrush.DropDownItems.Add(mSize);
+
+            menu.Items.Add(mFile);
+            menu.Items.Add(mBrush);
+
+            MainMenuStrip = menu;
+            Controls.Add(menu);
+        }
+
+        private void NewChild()
+        {
+            var child = new DrawingChildForm
+            {
+                MdiParent = this,
+                Text = $"Drawing {_docCounter++}"
+            };
+
+            // aktif brush ayarlarını çocuğa ver
+            child.BrushColor = _brushColor;
+            child.BrushSize = _brushSize;
+
+            child.Show();
+        }
+
+        private DrawingChildForm? ActiveDrawingChild()
+            => ActiveMdiChild as DrawingChildForm;
+
+        private void ChooseColor()
+        {
+            using var dlg = new ColorDialog { Color = _brushColor };
+            if (dlg.ShowDialog() == DialogResult.OK)
+            {
+                _brushColor = dlg.Color;
+
+                var child = ActiveDrawingChild();
+                if (child != null) child.BrushColor = _brushColor;
+            }
+        }
+
+        private void SetSize(float px)
+        {
+            _brushSize = px;
+            var child = ActiveDrawingChild();
+            if (child != null) child.BrushSize = _brushSize;
+        }
+
+        private void CustomSize()
+        {
+            string input = Microsoft.VisualBasic.Interaction.InputBox(
+                "Enter brush size (1 - 60):", "Custom Brush Size", _brushSize.ToString());
+
+            if (float.TryParse(input, out float px))
+            {
+                px = Math.Max(1, Math.Min(60, px));
+                SetSize(px);
+            }
+        }
+    }
+}
+using System;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Windows.Forms;
+
+namespace MdiDrawing
+{
+    public class DrawingChildForm : Form
+    {
+        private readonly Panel drawPanel = new Panel();
+        private Bitmap? _canvas;
+        private bool _isDrawing = false;
+        private Point _prev;
+
+        public Color BrushColor { get; set; } = Color.Black;
+        public float BrushSize { get; set; } = 6f;
+
+        public DrawingChildForm()
+        {
+            Width = 700;
+            Height = 500;
+
+            drawPanel.Dock = DockStyle.Fill;
+            drawPanel.BackColor = Color.White;
+
+            // Flicker azaltma
+            drawPanel.GetType().GetProperty("DoubleBuffered",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                ?.SetValue(drawPanel, true, null);
+
+            Controls.Add(drawPanel);
+
+            drawPanel.Paint += DrawPanel_Paint;
+            drawPanel.MouseDown += DrawPanel_MouseDown;
+            drawPanel.MouseMove += DrawPanel_MouseMove;
+            drawPanel.MouseUp += (_, __) => _isDrawing = false;
+            drawPanel.Resize += (_, __) => EnsureCanvas();
+        }
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            EnsureCanvas();
+            drawPanel.Invalidate();
+        }
+
+        private void EnsureCanvas()
+        {
+            int w = Math.Max(1, drawPanel.ClientSize.Width);
+            int h = Math.Max(1, drawPanel.ClientSize.Height);
+
+            if (_canvas == null)
+            {
+                _canvas = new Bitmap(w, h);
+                using var g = Graphics.FromImage(_canvas);
+                g.Clear(Color.White);
+                return;
+            }
+
+            // Panel büyüdüyse çizimi kaybetmeden yeni bitmap'e taşı
+            if (_canvas.Width < w || _canvas.Height < h)
+            {
+                var newCanvas = new Bitmap(Math.Max(_canvas.Width, w), Math.Max(_canvas.Height, h));
+                using (var g = Graphics.FromImage(newCanvas))
+                {
+                    g.Clear(Color.White);
+                    g.DrawImageUnscaled(_canvas, 0, 0);
+                }
+                _canvas.Dispose();
+                _canvas = newCanvas;
+            }
+        }
+
+        private void DrawPanel_Paint(object? sender, PaintEventArgs e)
+        {
+            if (_canvas != null)
+                e.Graphics.DrawImageUnscaled(_canvas, 0, 0);
+        }
+
+      private void DrawPanel_MouseMove(object? sender, MouseEventArgs e)
+        {
+            if (!_isDrawing || _canvas == null) return;
+
+            using var g = Graphics.FromImage(_canvas);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+
+            using var pen = new Pen(BrushColor, BrushSize)
+            {
+                StartCap = LineCap.Round,
+                EndCap = LineCap.Round,
+                LineJoin = LineJoin.Round
+            };
+
+            g.DrawLine(pen, _prev, e.Location);
+            _prev = e.Location;
+
+            drawPanel.Invalidate(); // yeniden çiz
+        }
+    }
+}

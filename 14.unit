@@ -1,0 +1,186 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Windows.Forms;
+
+namespace StationeryHub
+{
+    public partial class Form1 : Form
+    {
+        private const decimal DiscountRate = 0.05m; // 5%
+        private const decimal TaxRate = 0.15m;      // 15%
+        private const decimal DiscountThreshold = 500m;
+
+        // Ürün fiyatları
+        private readonly Dictionary<string, decimal> _prices = new()
+        {
+            { "Pen", 2.50m },
+            { "Notebook", 12.00m },
+            { "Stapler", 35.00m },
+            { "PaperPack", 18.00m }
+        };
+
+        // Placeholder başlangıç metinleri
+        private readonly Dictionary<TextBox, string> _placeholders = new();
+
+        public Form1()
+        {
+            InitializeComponent();
+            WireUp();
+        }
+
+        private void WireUp()
+        {
+            // Placeholder text’leri kaydet
+            _placeholders[txtInvoiceNo] = "Invoice Number";
+            _placeholders[txtOrderNo] = "Order Number";
+            _placeholders[txtCustomerName] = "Customer Name";
+            _placeholders[txtOfficeAddress] = "Office Address";
+
+            foreach (var kvp in _placeholders)
+            {
+                kvp.Key.Text = kvp.Value;
+                kvp.Key.GotFocus += RemovePlaceholder;
+                kvp.Key.LostFocus += AddPlaceholder;
+            }
+
+            // Qty başlangıç
+            SetupQtyBox(txtPenQty);
+            SetupQtyBox(txtNotebookQty);
+            SetupQtyBox(txtStaplerQty);
+            SetupQtyBox(txtPaperPackQty);
+
+            // Checkbox -> qty enable/clear + recalc
+            chkPen.CheckedChanged += (s, e) => ToggleItem(chkPen, txtPenQty);
+            chkNotebook.CheckedChanged += (s, e) => ToggleItem(chkNotebook, txtNotebookQty);
+            chkStapler.CheckedChanged += (s, e) => ToggleItem(chkStapler, txtStaplerQty);
+            chkPaperPack.CheckedChanged += (s, e) => ToggleItem(chkPaperPack, txtPaperPackQty);
+
+            // Qty değişince anında hesapla
+            txtPenQty.TextChanged += (s, e) => RecalculateAndRender();
+            txtNotebookQty.TextChanged += (s, e) => RecalculateAndRender();
+            txtStaplerQty.TextChanged += (s, e) => RecalculateAndRender();
+            txtPaperPackQty.TextChanged += (s, e) => RecalculateAndRender();
+
+            // Reset
+            btnReset.Click += (s, e) => ResetAll();
+            ResetAll(); // ilk açılışta da temiz başlat
+        }
+
+        private void SetupQtyBox(TextBox qtyBox)
+        {
+            qtyBox.Text = "";
+            qtyBox.Enabled = false;
+            qtyBox.KeyPress += OnlyDigitsKeyPress;
+        }
+
+        private void OnlyDigitsKeyPress(object? sender, KeyPressEventArgs e)
+        {
+            // sadece sayı + backspace
+            if (!char.IsControl(e.KeyChar) && !char.IsDigit(e.KeyChar))
+                e.Handled = true;
+        }
+
+        private void ToggleItem(CheckBox chk, TextBox qty)
+        {
+            qty.Enabled = chk.Checked;
+            if (!chk.Checked)
+                qty.Text = ""; // item kapandıysa miktarı sil
+            RecalculateAndRender();
+        }
+
+        private void RemovePlaceholder(object? sender, EventArgs e)
+        {
+            var tb = (TextBox)sender!;
+            if (_placeholders.TryGetValue(tb, out var ph) && tb.Text == ph)
+                tb.Text = "";
+        }
+
+        private void AddPlaceholder(object? sender, EventArgs e)
+        {
+            var tb = (TextBox)sender!;
+            if (_placeholders.TryGetValue(tb, out var ph) && string.IsNullOrWhiteSpace(tb.Text))
+                tb.Text = ph;
+        }
+
+        private void ResetAll()
+        {
+            // Başlık alanları
+            foreach (var kvp in _placeholders)
+                kvp.Key.Text = kvp.Value;
+
+            // Check’ler kapalı
+            chkPen.Checked = false;
+            chkNotebook.Checked = false;
+            chkStapler.Checked = false;
+            chkPaperPack.Checked = false;
+
+            // Qty’leri temizle/disable (CheckedChanged zaten yapar ama garanti)
+            txtPenQty.Enabled = txtNotebookQty.Enabled = txtStaplerQty.Enabled = txtPaperPackQty.Enabled = false;
+            txtPenQty.Text = txtNotebookQty.Text = txtStaplerQty.Text = txtPaperPackQty.Text = "";
+
+            // Totaller sıfır
+            RenderTotals(0m, 0m, 0m, 0m, 0m);
+        }
+
+        private void RecalculateAndRender()
+        {
+            // Validasyon: seçili olmayan itema qty yazılamasın (zaten disabled)
+            // Validasyon: seçili item için qty boşsa 0 kabul edelim (ama kullanıcı Amount Due için “hepsi dolu mu” şartı istenirse ayrı kontrol)
+            decimal subtotal = 0m;
+
+            subtotal += LineTotal("Pen", chkPen, txtPenQty);
+            subtotal += LineTotal("Notebook", chkNotebook, txtNotebookQty);
+            subtotal += LineTotal("Stapler", chkStapler, txtStaplerQty);
+            subtotal += LineTotal("PaperPack", chkPaperPack, txtPaperPackQty);
+
+            decimal discount = (subtotal > DiscountThreshold) ? subtotal * DiscountRate : 0m;
+            decimal totalAfterDiscount = subtotal - discount;
+            decimal tax = totalAfterDiscount * TaxRate;
+            decimal amountDue = totalAfterDiscount + tax;
+
+            RenderTotals(subtotal, discount, totalAfterDiscount, tax, amountDue);
+        }
+
+        private decimal LineTotal(string key, CheckBox chk, TextBox qtyBox)
+        {
+            if (!chk.Checked) return 0m;
+            if (!int.TryParse(qtyBox.Text, out int qty)) qty = 0; // boş/invalid => 0
+            return qty * _prices[key];
+        }
+
+        private void RenderTotals(decimal subtotal, decimal discount, decimal totalAfterDiscount, decimal tax, decimal amountDue)
+        {
+            // İstersen Label yerine readonly TextBox ise .Text aynı şekilde
+            lblSubtotal.Text = subtotal.ToString("C2", CultureInfo.GetCultureInfo("en-US"));
+            lblDiscount.Text = discount.ToString("C2", CultureInfo.GetCultureInfo("en-US"));
+            lblTotalAfterDiscount.Text = totalAfterDiscount.ToString("C2", CultureInfo.GetCultureInfo("en-US"));
+            lblTax.Text = tax.ToString("C2", CultureInfo.GetCultureInfo("en-US"));
+            lblAmountDue.Text = amountDue.ToString("C2", CultureInfo.GetCultureInfo("en-US"));
+        }
+
+        // “All fields must be filled out” şartı için (istersen Checkout butonu ekleyip burada kontrol ettirirsin)
+        private bool AllHeaderFieldsFilled()
+        {
+            return _placeholders.All(kvp =>
+            {
+                var tb = kvp.Key;
+                var ph = kvp.Value;
+                return !string.IsNullOrWhiteSpace(tb.Text) && tb.Text != ph;
+            });
+        }
+
+        // “An item must be checked for the user to enter a quantity for that item”
+        // zaten qtyBox disabled, ama ayrıca seçili itemlarda qty>0 zorunlu istiyorsan:
+        private bool SelectedItemsHaveQty()
+        {
+            bool ok = true;
+
+            ok &= CheckQtyRule(chkPen, txtPenQty);
+            ok &= CheckQtyRule(chkNotebook, txtNotebookQty);
+            ok &= CheckQtyRule(chkStapler, txtStaplerQty);
+            ok &= CheckQtyRule(chkPaperPack, txtPaperPackQty);
+
+            return ok;
+        }

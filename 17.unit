@@ -1,0 +1,81 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Windows.Forms;
+
+namespace StudentPollFile
+{
+    public partial class Form1 : Form
+    {
+        private const string FileName = "numbers.txt";
+
+        public Form1()
+        {
+            InitializeComponent();
+        }
+
+        // 1) Write survey response to file
+        private void btnAdd_Click(object sender, EventArgs e)
+        {
+            if (!int.TryParse(txtResponse.Text, out int response) ||
+                response < 1 || response > 10)
+            {
+                MessageBox.Show("Please enter an integer between 1 and 10.");
+                return;
+            }
+
+            using (StreamWriter writer = new StreamWriter(FileName, true))
+            {
+                writer.Write(response + " "); // Write (NOT WriteLine)
+            }
+
+            txtResponse.Clear();
+            txtResponse.Focus();
+        }
+
+        // 2) Read from file and calculate frequency
+        private void btnProcess_Click(object sender, EventArgs e)
+        {
+            if (!File.Exists(FileName))
+            {
+                MessageBox.Show("No survey file found.");
+                return;
+            }
+
+            int[] frequency = new int[11]; // index 1–10 used
+
+            using (StreamReader reader = new StreamReader(FileName))
+            {
+                while (!reader.EndOfStream)
+                {
+                    string line = reader.ReadLine();
+                    if (string.IsNullOrWhiteSpace(line)) continue;
+
+                    string[] responses = line.Split(
+                        new char[] { ' ' },
+                        StringSplitOptions.RemoveEmptyEntries);
+
+                    foreach (string s in responses)
+                    {
+                        int value = Convert.ToInt32(s);
+                        if (value >= 1 && value <= 10)
+                            frequency[value]++;
+                    }
+                }
+            }
+
+            DisplayResults(frequency);
+        }
+
+        private void DisplayResults(int[] frequency)
+        {
+            txtOutput.Clear();
+            txtOutput.AppendText("Rating\tFrequency\n");
+
+            for (int i = 1; i <= 10; i++)
+            {
+                txtOutput.AppendText($"{i}\t{frequency[i]}\n");
+            }
+        }
+    }
+}

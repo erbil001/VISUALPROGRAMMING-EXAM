@@ -1,0 +1,122 @@
+using System;
+
+namespace QuadrilateralHierarchy
+{
+    // Base class
+    public class Quadrilateral
+    {
+        // private instance variables: x–y coordinate pairs for 4 endpoints
+        private double x1, y1, x2, y2, x3, y3, x4, y4;
+
+        // Properties (read-only yapmak istersen set'i kaldırabilirsin)
+        public double X1 { get => x1; set => x1 = value; }
+        public double Y1 { get => y1; set => y1 = value; }
+        public double X2 { get => x2; set => x2 = value; }
+        public double Y2 { get => y2; set => y2 = value; }
+        public double X3 { get => x3; set => x3 = value; }
+        public double Y3 { get => y3; set => y3 = value; }
+        public double X4 { get => x4; set => x4 = value; }
+        public double Y4 { get => y4; set => y4 = value; }
+
+        public Quadrilateral(double x1, double y1, double x2, double y2,
+                             double x3, double y3, double x4, double y4)
+        {
+            X1 = x1; Y1 = y1;
+            X2 = x2; Y2 = y2;
+            X3 = x3; Y3 = y3;
+            X4 = x4; Y4 = y4;
+        }
+
+        // Helper: distance between 2 points
+        protected double Distance(double ax, double ay, double bx, double by)
+            => Math.Sqrt(Math.Pow(bx - ax, 2) + Math.Pow(by - ay, 2));
+
+        public override string ToString()
+        {
+            return $"({X1},{Y1}) ({X2},{Y2}) ({X3},{Y3}) ({X4},{Y4})";
+        }
+    }
+
+    // Level 2
+    public class Trapezoid : Quadrilateral
+    {
+        public Trapezoid(double x1, double y1, double x2, double y2,
+                         double x3, double y3, double x4, double y4)
+            : base(x1, y1, x2, y2, x3, y3, x4, y4) { }
+
+        // Assumption: top base is (x1,y1)-(x2,y2), bottom base is (x3,y3)-(x4,y4)
+        public virtual double Area()
+        {
+            double base1 = Distance(X1, Y1, X2, Y2);
+            double base2 = Distance(X3, Y3, X4, Y4);
+            double height = Math.Abs(Y1 - Y3);
+            return (base1 + base2) * 0.5 * height;
+        }
+    }
+
+    // Level 3
+    public class Parallelogram : Trapezoid
+    {
+        public Parallelogram(double x1, double y1, double x2, double y2,
+                             double x3, double y3, double x4, double y4)
+            : base(x1, y1, x2, y2, x3, y3, x4, y4) { }
+
+        public override double Area()
+        {
+            // base = bottom side, height = vertical distance between bases
+            double b = Distance(X3, Y3, X4, Y4);
+            double h = Math.Abs(Y1 - Y3);
+            return b * h;
+        }
+    }
+
+    // Level 4
+    public class Rectangle : Parallelogram
+    {
+        public Rectangle(double x1, double y1, double x2, double y2,
+                         double x3, double y3, double x4, double y4)
+            : base(x1, y1, x2, y2, x3, y3, x4, y4) { }
+
+        public double Width  => Distance(X1, Y1, X2, Y2);
+        public double Height => Math.Abs(Y1 - Y3);
+
+        public override double Area() => Width * Height;
+    }
+
+    // Level 5
+    public class Square : Rectangle
+    {
+        public Square(double x1, double y1, double x2, double y2,
+                      double x3, double y3, double x4, double y4)
+            : base(x1, y1, x2, y2, x3, y3, x4, y4) { }
+
+        public double Side => Width; // karede width = height = side
+
+        public override double Area() => Side * Side;
+    }
+}
+using System;
+using QuadrilateralHierarchy;
+
+class Program
+{
+    static void Main()
+    {
+        // Örnek koordinatlar (üst taban yatay, alt taban yatay varsayımıyla)
+        Trapezoid t = new Trapezoid(0, 10, 10, 10, 12, 0, -2, 0);
+        Parallelogram p = new Parallelogram(0, 10, 10, 10, 14, 0, 4, 0);
+        Rectangle r = new Rectangle(0, 10, 8, 10, 8, 0, 0, 0);
+        Square s = new Square(0, 6, 6, 6, 6, 0, 0, 0);
+
+        Console.WriteLine("Objects and Areas:\n");
+
+        Console.WriteLine($"Trapezoid    points: {t}  area: {t.Area():0.##}");
+        Console.WriteLine($"Parallelogram points: {p}  area: {p.Area():0.##}");
+        Console.WriteLine($"Rectangle    points: {r}  area: {r.Area():0.##}");
+        Console.WriteLine($"Square       points: {s}  area: {s.Area():0.##}");
+
+        // Quadrilateral alanı istenmiyor, o yüzden sadece instantiate edelim:
+        Quadrilateral q = new Quadrilateral(0, 0, 1, 2, 3, 1, 2, -1);
+        Console.WriteLine($"\nQuadrilateral points: {q}  (area not requested)");
+    }
+}

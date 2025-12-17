@@ -1,0 +1,67 @@
+using System;
+
+public class BucketSort
+{
+    public static void Sort(int[] data)
+    {
+        int n = data.Length;
+
+        // 2D bucket array: 10 rows, n columns
+        int[,] buckets = new int[10, n];
+
+        // Her bucket için kaç eleman var?
+        int[] bucketCounts = new int[10];
+
+        // En büyük sayıyı bul (kaç basamak gerektiğini anlamak için)
+        int max = 0;
+        foreach (int value in data)
+            if (value > max) max = value;
+
+        // Basamak çarpanı: 1 (ones), 10 (tens), 100 (hundreds) ...
+        for (int divisor = 1; max / divisor > 0; divisor *= 10)
+        {
+            // Bucket sayaçlarını sıfırla
+            Array.Clear(bucketCounts, 0, bucketCounts.Length);
+
+            // a) DISTRIBUTION PASS
+            foreach (int value in data)
+            {
+                int digit = (value / divisor) % 10;
+                buckets[digit, bucketCounts[digit]] = value;
+                bucketCounts[digit]++;
+            }
+
+            // b) GATHERING PASS
+            int index = 0;
+            for (int row = 0; row < 10; row++)
+            {
+                for (int col = 0; col < bucketCounts[row]; col++)
+                {
+                    data[index++] = buckets[row, col];
+                }
+            }
+        }
+    }
+}
+class Program
+{
+    static void Main()
+    {
+        int[] values = { 97, 3, 100 };
+
+        Console.WriteLine("Before sort:");
+        Print(values);
+
+        BucketSort.Sort(values);
+
+        Console.WriteLine("\nAfter sort:");
+        Print(values);
+    }
+
+    static void Print(int[] arr)
+    {
+        foreach (int v in arr)
+            Console.Write(v + " ");
+        Console.WriteLine();
+    }
+}

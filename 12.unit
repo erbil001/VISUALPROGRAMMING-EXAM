@@ -1,0 +1,75 @@
+public interface ICarbonFootprint
+{
+    double GetCarbonFootprint();
+}
+public class Building : ICarbonFootprint
+{
+    public double NaturalGasConsumption { get; set; } // m³ / year
+
+    public Building(double gas)
+    {
+        NaturalGasConsumption = gas;
+    }
+
+    public double GetCarbonFootprint()
+    {
+        return NaturalGasConsumption * 2.0;
+    }
+
+    public override string ToString()
+    {
+        return "Building";
+    }
+}
+public class Car : ICarbonFootprint
+{
+    public double FuelConsumption { get; set; } // liters / year
+
+    public Car(double fuel)
+    {
+        FuelConsumption = fuel;
+    }
+
+    public double GetCarbonFootprint()
+    {
+        return FuelConsumption * 2.31;
+    }
+
+    public override string ToString()
+    {
+        return "Car";
+    }
+}
+public class Bicycle : ICarbonFootprint
+{
+    public double GetCarbonFootprint()
+    {
+        return 0;
+    }
+
+    public override string ToString()
+    {
+        return "Bicycle";
+    }
+}
+using System;
+using System.Collections.Generic;
+
+class Program
+{
+    static void Main()
+    {
+        List<ICarbonFootprint> items = new List<ICarbonFootprint>();
+
+        items.Add(new Building(1500));  // m³ gas/year
+        items.Add(new Car(800));        // liters fuel/year
+        items.Add(new Bicycle());
+
+        Console.WriteLine("Carbon Footprints:\n");
+
+        foreach (ICarbonFootprint item in items)
+        {
+            Console.WriteLine($"{item} carbon footprint: {item.GetCarbonFootprint():0.##} kg CO2/year");
+        }
+    }
+}
